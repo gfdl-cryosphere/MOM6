@@ -294,7 +294,7 @@ subroutine edge_values_explicit_h4( N, h, u, edge_val, h_neglect, answer_date )
 
   ! Determine first two edge values
   if (use_2018_answers) then
-    h_min = max( h_neglect, hMinFrac*sum(h(1:4)) )
+    h_min = max( h_neglect, hMinFrac * (((h(1) + h(2)) + h(3)) + h(4)) )
     x(1) = 0.0
     do i = 1,4
       dx = max(h_min, h(i) )
@@ -320,7 +320,7 @@ subroutine edge_values_explicit_h4( N, h, u, edge_val, h_neglect, answer_date )
 
   ! Determine two edge values of the last cell
   if (use_2018_answers) then
-    h_min = max( h_neglect, hMinFrac*sum(h(N-3:N)) )
+    h_min = max( h_neglect, hMinFrac * (((h(N-3) + h(N-2)) + h(N-1)) + h(N)) )
 
     x(1) = 0.0
     do i = 1,4
@@ -565,7 +565,7 @@ subroutine edge_values_implicit_h4( N, h, u, edge_val, h_neglect, answer_date )
 
   ! Boundary conditions: set the first boundary value
   if (use_2018_answers) then
-    h_min = max( h_neglect, hMinFrac*sum(h(1:4)) )
+    h_min = max( h_neglect, hMinFrac * (((h(1) + h(2)) + h(3)) + h(4)) )
     x(1) = 0.0
     do i = 1,4
       dx = max(h_min, h(i) )
@@ -589,7 +589,7 @@ subroutine edge_values_implicit_h4( N, h, u, edge_val, h_neglect, answer_date )
 
   ! Boundary conditions: set the last boundary value
   if (use_2018_answers) then
-    h_min = max( h_neglect, hMinFrac*sum(h(N-3:N)) )
+    h_min = max( h_neglect, hMinFrac * (((h(N-3) + h(N-2)) + h(N-1)) + h(N)) )
     x(1) = 0.0
     do i=1,4
       dx = max(h_min, h(N-4+i) )
@@ -653,7 +653,7 @@ subroutine end_value_h4(dz, u, Csys)
   real :: I_h1234         ! The inverse of the sum of all four thicknesses [H-1]
   real :: I_denom         ! The inverse of the denominator some expressions [H-3]
   real :: I_denB3         ! The inverse of the product of three sums of thicknesses [H-3]
-  real :: min_frac = 1.0e-6  ! The square of min_frac should be much larger than roundoff [nondim]
+  real, parameter :: min_frac = 1.0e-6  ! The square of min_frac should be much larger than roundoff [nondim]
   real, parameter :: C1_3 = 1.0 / 3.0   ! A rational parameter [nondim]
 
   ! These are only used for code verification

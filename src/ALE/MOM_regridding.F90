@@ -104,6 +104,7 @@ type, public :: regridding_CS ; private
 
   !> If true, call adjust_interface_motion() after initial grid generation
   logical :: use_adjust_interface_motion
+  logical :: hycom1_conservation_bug = .true. !< If true, retain HYCOM1 column thickness errors from roundoff.
 
   !> Reference pressure for potential density calculations [R L2 T-2 ~> Pa]
   real :: ref_pressure = 2.e7
@@ -239,6 +240,8 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
   integer :: remap_answer_date    ! The vintage of the remapping expressions to use.
   integer :: regrid_answer_date   ! The vintage of the regridding expressions to use.
   real :: tmpReal  ! A temporary variable used in setting other variables [various]
+  real :: dz_tot   ! The sum of the layer thicknesses in units of coordinate, which may be [m]
+                   ! or [Z ~> m] or [H ~> m or kg m-2] or [R ~> kg m-3] or other units.
   real :: P_Ref    ! The coordinate variable reference pression [R L2 T-2 ~> Pa]
   real :: maximum_depth ! The maximum depth of the ocean [m] (not in Z).
   real :: dz_extra      ! The thickness of an added layer to append to the woa09_dz profile when
@@ -251,6 +254,7 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
   real :: adaptBuoyCoeff, adaptAlpha     ! Temporary variables for input parameters [nondim]
   real :: adaptZoom  ! The thickness of the near-surface zooming region with the adaptive coordinate [H ~> m or kg m-2]
   real :: adaptDrho0 ! Reference density difference for stratification-dependent diffusion. [R ~> kg m-3]
+  logical :: enable_bugs ! If true, keep answer-changing bugs enabled by default.
   integer :: i, j, k, nzf(4)
   real, dimension(:), allocatable :: dz     ! Resolution (thickness) in units of coordinate, which may be [m]
                                             ! or [Z ~> m] or [H ~> m or kg m-2] or [R ~> kg m-3] or other units.
@@ -273,7 +277,7 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
   !! These are approximate because the WOA09 depths are not smoothly spaced. Levels
   !! 1, 4, 5, 9, 12, 24, and 36 are 2.5, 2.5, 1.25 12.5, 37.5 and 62.5 m deeper than WOA09
   !! but all others are identical.
-  real, dimension(40) :: woa09_dz_approx = (/ 5.,  10.,  10.,  15.,  22.5, 25.,  25.,  25.,  &
+  real, parameter :: woa09_dz_approx(40) = (/ 5.,  10.,  10.,  15.,  22.5, 25.,  25.,  25., &
                                              37.5, 50.,  50.,  75., 100., 100., 100., 100., &
                                             100., 100., 100., 100., 100., 100., 100., 175., &
                                             250., 375., 500., 500., 500., 500., 500., 500., &
@@ -281,7 +285,7 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
 
   !> These are the actual spacings [m] between WOA09 depths which, if used for layer thickness, places
   !! the interfaces at the WOA09 depths.
-  real, dimension(39) :: woa09_dzi = (/ 10.,  10.,  10.,  20.,  25.,  25.,  25.,  25.,  &
+  real, parameter :: woa09_dzi(39) = (/ 10.,  10.,  10.,  20.,  25.,  25.,  25.,  25., &
                                         50.,  50.,  50., 100., 100., 100., 100., 100., &
                                        100., 100., 100., 100., 100., 100., 100., 250., &
                                        250., 500., 500., 500., 500., 500., 500., 500., &
@@ -289,7 +293,7 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
 
   !> These are the spacings [m] between WOA23 depths from table 3 of
   !! https://www.ncei.noaa.gov/data/oceans/woa/WOA13/DOC/woa13documentation.pdf
-  real, dimension(136) :: woa23_dzi = (/ 5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5., &
+  real, parameter :: woa23_dzi(136) = (/ 5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5., &
                                          5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5.,   5., &
                                         25.,  25.,  25.,  25.,  25.,  25.,  25.,  25.,  25.,  25., &
                                         25.,  25.,  25.,  25.,  25.,  25.,  50.,  50.,  50.,  50., &
@@ -589,9 +593,9 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
       allocate(dz(ke))
       call dz_function1( trim(string((index(trim(string),'FNC1:')+5):)), dz )
       ! Adjust target grid to be consistent with maximum_depth
-      tmpReal = sum( dz(:) )
-      if (tmpReal < maximum_depth) then
-        dz(ke) = dz(ke) + ( maximum_depth - tmpReal )
+      dz_tot = 0.0 ; do k=1,ke ; dz_tot = dz_tot + dz(k) ; enddo
+      if (dz_tot < maximum_depth) then
+        dz(ke) = dz(ke) + ( maximum_depth - dz_tot )
       endif
       do i=G%isc-1,G%iec+1 ; do j=G%jsc-1,G%jec+1
         if (G%mask2dT(i,j)>0.) then
@@ -687,9 +691,9 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
       allocate(dz(ke))
       call dz_function1( trim(string((index(trim(string),'FNC1:')+5):)), dz )
       ! Adjust target grid to be consistent with maximum_depth
-      tmpReal = sum( dz(:) )
-      if (tmpReal < maximum_depth) then
-        dz(ke) = dz(ke) + ( maximum_depth - tmpReal )
+      dz_tot = 0.0 ; do k=1,ke ; dz_tot = dz_tot + dz(k) ; enddo
+      if (dz_tot < maximum_depth) then
+        dz(ke) = dz(ke) + ( maximum_depth - dz_tot )
       endif
       do i=G%isc-1,G%iec+1 ; do j=G%jsc-1,G%jec+1
         if (G%mask2dT(i,j)>0.) then
@@ -713,9 +717,9 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
                 trim(message), units=coordinateUnits(coord_mode))
       endif
       do i=1,np
-        tmpReal = sum( dz_2d(:,i) )
-        if (tmpReal < maximum_depth) then
-          dz_2d(ke,i) = dz_2d(ke,i) + ( maximum_depth - tmpReal )
+        dz_tot = 0.0 ; do k=1,ke ; dz_tot = dz_tot + dz_2d(k,i) ; enddo
+        if (dz_tot < maximum_depth) then
+          dz_2d(ke,i) = dz_2d(ke,i) + ( maximum_depth - dz_tot )
         endif
       enddo
       allocate(dz(ke))
@@ -827,12 +831,12 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
         coordinateMode(coord_mode) == REGRIDDING_ADAPTIVE) then
       if (allocated(dz)) then
         ! Adjust target grid to be consistent with maximum_depth
-        tmpReal = sum( dz(:) )
-        if (tmpReal < maximum_depth) then
-          dz(ke) = dz(ke) + ( maximum_depth - tmpReal )
-        elseif (tmpReal > maximum_depth) then
-          if ( dz(ke) + ( maximum_depth - tmpReal ) > 0. ) then
-            dz(ke) = dz(ke) + ( maximum_depth - tmpReal )
+        dz_tot = 0.0 ; do k=1,ke ; dz_tot = dz_tot + dz(k) ; enddo
+        if (dz_tot < maximum_depth) then
+          dz(ke) = dz(ke) + ( maximum_depth - dz_tot )
+        elseif (dz_tot > maximum_depth) then
+          if ( dz(ke) + ( maximum_depth - dz_tot ) > 0. ) then
+            dz(ke) = dz(ke) + ( maximum_depth - dz_tot )
           else
             call MOM_error(FATAL,trim(mdl)//", initialize_regridding: "// &
                 "MAXIMUM_DEPTH was too shallow to adjust bottom layer of DZ!"//trim(string))
@@ -1012,6 +1016,11 @@ subroutine initialize_regridding(CS, G, GV, US, max_depth, param_file, mdl, &
   endif
 
   if (main_parameters .and. coordinateMode(coord_mode) == REGRIDDING_HYCOM1) then
+    call get_param(param_file, mdl, "ENABLE_BUGS_BY_DEFAULT", enable_bugs, &
+                   default=.true., do_not_log=.true.)
+    call get_param(param_file, mdl, "HYCOM1_REGRID_CONSERVATION_BUG", CS%hycom1_conservation_bug, &
+              "If true, recover a bug that HYCOM1 regridding can change column thickness through "//&
+              "roundoff in boundary motion and clipping of negative layer thicknesses.", default=enable_bugs)
     call get_param(param_file, mdl, "HYCOM1_ONLY_IMPROVES", tmpLogical, &
               "When regridding, an interface is only moved if this improves "//&
               "the fit to the target density.", default=.false.)
@@ -1491,7 +1500,7 @@ subroutine filtered_grid_motion( CS, nk, z_old, z_new, dz_g )
 ! For debugging:
   real, dimension(nk+1) :: z_act ! The final grid positions after the filtered movement [H ~> m or kg m-2]
 !  real, dimension(nk+1) :: ddz_g_s, ddz_g_d
-  logical :: debug = .false.
+  logical, parameter :: debug = .false.
   integer :: k
 
   if ((z_old(nk+1) - z_old(1)) * (z_new(CS%nk+1) - z_new(1)) < 0.0) then
@@ -2077,6 +2086,9 @@ subroutine build_grid_HyCOM1( G, GV, US, h, nom_depth_H, tv, h_new, dzInterface,
 
       ! This adjusts things robust to round-off errors
       dz_col(:) = -dz_col(:)
+      if (.not.CS%hycom1_conservation_bug) then
+        dz_col(1) = 0.0 ; dz_col(CS%nk+1) = 0.0
+      endif
       if (CS%use_adjust_interface_motion) call adjust_interface_motion( CS, GV%ke, h(i,j,:), dz_col(:) )
 
       dzInterface(i,j,1:nki+1) = dz_col(1:nki+1)
@@ -2088,8 +2100,79 @@ subroutine build_grid_HyCOM1( G, GV, US, h, nom_depth_H, tv, h_new, dzInterface,
   enddo ; enddo ! i,j
 
   call calc_h_new_by_dz(CS, G, GV, h, dzInterface, h_new)
+  if (.not.CS%hycom1_conservation_bug) then
+    do j=G%jsc-1,G%jec+1 ; do i=G%isc-1,G%iec+1
+      if (G%mask2dT(i,j) > 0.0) then
+        call conserve_hycom1_thickness(GV%ke, h(i,j,:), CS%nk, h_new(i,j,:), &
+                                       nom_depth_H(i,j), dzInterface(i,j,:))
+      endif
+    enddo ; enddo
+  endif
 
 end subroutine build_grid_HyCOM1
+
+!> Correct roundoff-sized HYCOM1 column thickness errors before tracer remapping.
+subroutine conserve_hycom1_thickness(n_old, h_old, n_new, h_new, coordinate_depth, dzInterface)
+  integer, intent(in) :: n_old !< Number of source layers
+  real, intent(in) :: h_old(n_old) !< Source thicknesses [H ~> m or kg m-2]
+  integer, intent(in) :: n_new !< Number of destination layers
+  real, intent(inout) :: h_new(n_new) !< Destination thicknesses [H ~> m or kg m-2]
+  real, intent(in) :: coordinate_depth !< Nominal bottom depth [H ~> m or kg m-2]
+  real, intent(out) :: dzInterface(n_new+1) !< Interface motion for the corrected thicknesses
+                                            !! [H ~> m or kg m-2]
+  real :: depth_old ! Source column thickness [H ~> m or kg m-2]
+  real :: depth_new ! Destination column thickness [H ~> m or kg m-2]
+  real :: depth_scale ! Scale of interface arithmetic [H ~> m or kg m-2]
+  real :: tolerance ! Maximum column discrepancy attributable to roundoff [H ~> m or kg m-2]
+  real :: correction ! Column thickness missing from the destination [H ~> m or kg m-2]
+  real :: largest_thickness ! Largest destination thickness [H ~> m or kg m-2]
+  character(len=256) :: mesg ! Description of a column conservation failure
+  integer :: k, k_thick
+
+  depth_old = 0.0 ; depth_new = 0.0
+  do k=1,n_old
+    depth_old = depth_old + h_old(k)
+  enddo
+  do k=1,n_new
+    depth_new = depth_new + h_new(k)
+  enddo
+  correction = depth_old - depth_new
+  depth_scale = max(depth_old, depth_new, abs(coordinate_depth))
+  tolerance = (8.0*real(max(n_old,n_new))*epsilon(1.0)) * depth_scale
+  if (abs(correction) > tolerance) then
+    write(mesg,'(A,ES13.5,A,ES13.5)') &
+        "MOM_regridding.F90: conserve_hycom1_thickness: thickness error ", correction, &
+        " exceeds roundoff tolerance ", tolerance
+    call MOM_error(FATAL, trim(mesg))
+  endif
+
+  k_thick = 1
+  largest_thickness = h_new(1)
+  do k=2,n_new
+    if (h_new(k) > largest_thickness) then
+      largest_thickness = h_new(k)
+      k_thick = k
+    endif
+  enddo
+  if (h_new(k_thick) + correction < 0.0) then
+    write(mesg,'(A,ES13.5,A,ES13.5)') &
+        "MOM_regridding.F90: conserve_hycom1_thickness: correction ", correction, &
+        " would make destination thickness negative: ", h_new(k_thick)
+    call MOM_error(FATAL, trim(mesg))
+  endif
+  h_new(k_thick) = h_new(k_thick) + correction
+
+  dzInterface(1) = 0.0
+  do k=1,min(n_new,n_old)
+    dzInterface(k+1) = dzInterface(k) + (h_old(k) - h_new(k))
+  enddo
+  if (n_new > n_old) then
+    do k=n_old+1,n_new
+      dzInterface(k+1) = dzInterface(k) - h_new(k)
+    enddo
+  endif
+  dzInterface(n_new+1) = 0.0
+end subroutine conserve_hycom1_thickness
 
 !> This subroutine builds an adaptive grid that follows density surfaces where
 !! possible, subject to constraints on the smoothness of interface heights.
@@ -2971,6 +3054,7 @@ subroutine dz_function1( string, dz )
   ! Local variables
   integer :: nk, k
   real    :: dz_min  ! minimum grid spacing [m] or other units
+  real    :: dz_tot  ! The vertical sum of dz in [m] or other units
   real    :: power   ! A power to raise the relative position in index space [nondim]
   real    :: prec    ! The precision with which positions are returned [m] or other units
   real    :: H_total ! The sum of the nominal thicknesses [m] or other units
@@ -2984,11 +3068,17 @@ subroutine dz_function1( string, dz )
   do k = 1, nk
     dz(k) = (real(k-1)/real(nk-1))**power
   enddo
-  dz(:) = ( H_total - real(nk) * dz_min ) * ( dz(:) / sum(dz) ) ! Rescale to so total is H_total
+
+  dz_tot = 0.0 ; do k=1,nk ; dz_tot = dz_tot + dz(k) ; enddo
+  ! Revising this code to multiply by I_dztot = 1.0 / dz_tot would be more efficient.
+  ! Also, this code should be revised to avoid array syntax math.
+  dz(:) = ( H_total - real(nk) * dz_min ) * ( dz(:) / dz_tot ) ! Rescale so total is H_total
   dz(:) = anint( dz(:) / prec ) * prec ! Rounds to precision prec
-  dz(:) = ( H_total - real(nk) * dz_min ) * ( dz(:) / sum(dz) ) ! Rescale to so total is H_total
+  dz_tot = 0.0 ; do k=1,nk ; dz_tot = dz_tot + dz(k) ; enddo
+  dz(:) = ( H_total - real(nk) * dz_min ) * ( dz(:) / dz_tot ) ! Rescale so total is H_total
   dz(:) = anint( dz(:) / prec ) * prec ! Rounds to precision prec
-  dz(nk) = dz(nk) + ( H_total - sum( dz(:) + dz_min ) ) ! Adjust bottommost layer
+  dz_tot = 0.0 ; do k=1,nk ; dz_tot = dz_tot + (dz(k) + dz_min) ; enddo
+  dz(nk) = dz(nk) + ( H_total - dz_tot ) ! Adjust bottommost layer
   dz(:) = anint( dz(:) / prec ) * prec ! Rounds to precision prec
   dz(:) = dz(:) + dz_min ! Finally add in the constant dz_min
 

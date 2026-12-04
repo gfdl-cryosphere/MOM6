@@ -596,7 +596,7 @@ subroutine step_MOM(forces_in, fluxes_in, sfc_state, Time_start, time_int_in, CS
   real :: bbl_time_int    ! The amount of time over which the calculated BBL
                           ! properties will apply, for use in diagnostics, or 0
                           ! if it is not to be calculated anew [T ~> s].
-  real :: rel_time = 0.0  ! relative time since start of this call [T ~> s].
+  real :: rel_time        ! relative time since start of this call [T ~> s].
 
   logical :: do_advection    ! If true, do tracer advection.
   logical :: do_diabatic     ! If true, do diabatic update.
@@ -1463,13 +1463,13 @@ subroutine step_MOM_dynamics(forces, p_surf_begin, p_surf_end, dt, dt_tr_adv, &
     call cpu_clock_begin(id_clock_ml_restrat)
     if (CS%wave_enhanced_ustar .and. CS%StokesMOST) then
       if (associated(CS%visc%Lam2)) then
-        call mixedlayer_restrat(h, CS%uhtr, CS%vhtr, CS%tv, forces, dt, CS%visc%MLD, CS%visc%h_ML, &
+        call mixedlayer_restrat(h, u, v, CS%uhtr, CS%vhtr, CS%tv, forces, dt, CS%visc%MLD, CS%visc%h_ML, &
                     CS%visc%sfc_buoy_flx, CS%VarMix, G, GV, US, CS%mixedlayer_restrat_CSp, CS%visc%Lam2)
       else
         call MOM_error(FATAL,'step_MOM_dynamics:CS%visc%Lam2 not associated')
       endif
     else
-      call mixedlayer_restrat(h, CS%uhtr, CS%vhtr, CS%tv, forces, dt, CS%visc%MLD, CS%visc%h_ML, &
+      call mixedlayer_restrat(h, u, v, CS%uhtr, CS%vhtr, CS%tv, forces, dt, CS%visc%MLD, CS%visc%h_ML, &
                   CS%visc%sfc_buoy_flx, CS%VarMix, G, GV, US, CS%mixedlayer_restrat_CSp)
     endif
     call cpu_clock_end(id_clock_ml_restrat)
@@ -2396,7 +2396,7 @@ subroutine initialize_MOM(Time, Time_init, param_file, dirs, CS, &
   logical :: save_IC           ! If true, save the initial conditions.
   logical :: do_unit_tests     ! If true, call unit tests.
   logical :: fpmix             ! Needed to decide if BLD should be passed to RK2.
-  logical :: test_grid_copy = .false.
+  logical, parameter :: test_grid_copy = .false.
 
   logical :: bulkmixedlayer    ! If true, a refined bulk mixed layer scheme is used
                                ! with nkml sublayers and nkbl buffer layer.
